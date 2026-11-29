@@ -11,3 +11,11 @@
 - Сервисы: init (схема БД), app (FastAPI), db (PostgreSQL)
 - docker-compose.yml: сборка образа habit-tracker:2.0, container_name, depends_on, volume, порт, command, healthcheck, сеть habit-net
 - Переменные в lab2/.env, ответы на вопросы в README
+
+## ЛР 3. Kubernetes
+- minikube на macOS, манифесты Nextcloud + PostgreSQL в lab3/
+- POSTGRES_USER и POSTGRES_PASSWORD перенесены из ConfigMap в Secret (pg_secret.yml)
+- Переменные Nextcloud перенесены из Deployment в ConfigMap (nextcloud_configmap.yml)
+- Для Nextcloud добавлены startup, liveness и readiness пробы
+- Лимит памяти Nextcloud поднят с 256Mi до 512Mi: с 256Mi контейнер получал OOMKilled при первом запуске
+- README: ход работы, скриншоты, ответы на вопросы

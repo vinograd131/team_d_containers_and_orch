@@ -10,13 +10,21 @@
 │   ├── Dockerfile.bad
 │   ├── requirements.txt
 │   └── .dockerignore
-└── lab2/                  # ЛР 2. Docker Compose
-    ├── app/
-    ├── Dockerfile
-    ├── docker-compose.yml
-    ├── .env
-    ├── requirements.txt
-    └── .dockerignore
+├── lab2/                  # ЛР 2. Docker Compose
+│   ├── app/
+│   ├── Dockerfile
+│   ├── docker-compose.yml
+│   ├── .env
+│   ├── requirements.txt
+│   └── .dockerignore
+└── lab3/                  # ЛР 3. Kubernetes
+    ├── pg_configmap.yml
+    ├── pg_secret.yml
+    ├── pg_service.yml
+    ├── pg_deployment.yml
+    ├── nextcloud_configmap.yml
+    ├── nextcloud.yml
+    └── screenshots/
 ```
 
 ## ЛР 1. Dockerfile
@@ -261,3 +269,178 @@ deploy:
 Короткие ключи того же смысла: `cpus` и `mem_limit`.
 
 **Как запустить только один сервис?** `docker compose up <сервис>` поднимает его и зависимости из `depends_on`. Чтобы не поднимать зависимости: `docker compose up --no-deps <сервис>`.
+
+## ЛР 3. Kubernetes
+
+В локальном кластере minikube разворачиваются Nextcloud и PostgreSQL. Манифесты взяты из методички и доработаны по заданию.
+
+**Окружение:** macOS, minikube 1.39.0 (драйвер `docker`), Kubernetes 1.37.0.
+
+### Структура `lab3/`
+
+```
+lab3/
+├── pg_configmap.yml          # ConfigMap postgres-configmap: POSTGRES_DB
+├── pg_secret.yml             # Secret postgres-secret: POSTGRES_USER, POSTGRES_PASSWORD
+├── pg_service.yml            # Service postgres-service, NodePort на порт 5432
+├── pg_deployment.yml         # Deployment postgres (postgres:14), env из ConfigMap и Secret
+├── nextcloud_configmap.yml   # ConfigMap nextcloud-configmap: переменные Nextcloud
+├── nextcloud.yml             # Secret nextcloud-secret + Deployment nextcloud с пробами
+└── screenshots/
+```
+
+Service для Nextcloud создается командой `kubectl expose` (часть 3).
+
+### Что изменено по заданию
+
+**1. `POSTGRES_USER` и `POSTGRES_PASSWORD` перенесены из ConfigMap в Secret.** В `pg_configmap.yml` остался только `POSTGRES_DB`. Логин и пароль лежат в новом `pg_secret.yml`. Postgres получает обе сущности целиком:
+
+```yaml
+envFrom:
+  - configMapRef:
+      name: postgres-configmap
+  - secretRef:
+      name: postgres-secret
+```
+
+Nextcloud берет те же значения точечно через `secretKeyRef` вместо `configMapKeyRef`.
+
+Secret хранится в base64, а не зашифрованным; пароли в лабе условные.
+
+**2. Переменные Nextcloud перенесены из Deployment в ConfigMap.** `NEXTCLOUD_UPDATE`, `ALLOW_EMPTY_PASSWORD`, `POSTGRES_HOST`, `NEXTCLOUD_TRUSTED_DOMAINS` и `NEXTCLOUD_ADMIN_USER` лежат в `nextcloud_configmap.yml` и подключаются через `envFrom: configMapRef`. В `env` остались только ссылки на ConfigMap и Secret Postgres (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) и на пароль админа, чтобы не дублировать значения.
+
+**3. Добавлены пробы.**
+
+| Проба | Проверка | Как часто | При провале |
+|---|---|---|---|
+| `startupProbe` | TCP-порт 80 | раз в 10 с, до 60 раз (10 минут) | после 60 провалов kubelet перезапускает контейнер; пока не пройдет, liveness и readiness не запускаются |
+| `livenessProbe` | TCP-порт 80 | раз в 20 с, 3 провала подряд | kubelet перезапускает контейнер |
+| `readinessProbe` | `GET /status.php` | раз в 10 с, 3 провала подряд | под убирается из endpoints сервиса, трафик на него не идёт |
+
+`startupProbe` нужна, потому что при первом запуске Nextcloud сначала устанавливается и только потом открывает порт 80. Без неё liveness перезапустила бы контейнер посреди установки.
+
+**4. Лимит памяти Nextcloud поднят с `256Mi` до `512Mi`.** С лимитом из методички контейнер при первом запуске трижды получил `OOMKilled`:
+
+![OOMKilled с лимитом 256Mi](lab3/screenshots/06_oomkilled_256mi.png)
+
+### Ход работы
+
+#### Часть 1. minikube
+
+```bash
+brew install minikube
+minikube version
+minikube start --driver=docker
+docker ps
+kubectl config view
+```
+
+![minikube start](lab3/screenshots/01_minikube_start.png)
+![docker ps и kubectl config view](lab3/screenshots/02_docker_ps_config.png)
+
+#### Часть 2. Postgres
+
+Deployment создается специально **раньше** ConfigMap и Secret, чтобы проверить, важен ли порядок:
+
+```bash
+cd lab3
+kubectl config current-context
+kubectl create -f pg_deployment.yml
+kubectl get pods
+kubectl describe pod -l app=postgres | tail -3
+kubectl create -f pg_configmap.yml
+kubectl create -f pg_secret.yml
+kubectl create -f pg_service.yml
+kubectl get pods
+```
+
+![порядок манифестов](lab3/screenshots/03_order.png)
+
+```bash
+kubectl get configmap,secret,service,deployment,pod
+kubectl describe service/postgres-service
+kubectl describe secret/postgres-secret
+```
+
+![созданные ресурсы](lab3/screenshots/04_resources.png)
+![describe service и secret](lab3/screenshots/05_describe_postgres.png)
+
+#### Часть 2. Nextcloud
+
+```bash
+kubectl create -f nextcloud_configmap.yml
+kubectl create -f nextcloud.yml
+kubectl get pods -w
+```
+
+![nextcloud 0/1 → 1/1](lab3/screenshots/06_nextcloud_pods.png)
+
+```bash
+kubectl logs deployment/nextcloud
+kubectl describe pod -l app=nextcloud | grep -E 'Liveness|Readiness|Startup|Unhealthy'
+```
+
+![логи nextcloud](lab3/screenshots/07_nextcloud_logs.png)
+![пробы](lab3/screenshots/08_probes.png)
+
+#### Часть 3. Доступ извне и dashboard
+
+```bash
+kubectl expose deployment nextcloud --type=NodePort --port=80
+kubectl describe service/nextcloud
+minikube service nextcloud
+```
+
+![expose](lab3/screenshots/09_expose.png)
+![minikube service](lab3/screenshots/10_minikube_service.png)
+![страница входа](lab3/screenshots/11_login.png)
+![nextcloud после входа](lab3/screenshots/12_nextcloud_home.png)
+
+```bash
+minikube dashboard --url
+```
+
+![dashboard](lab3/screenshots/13_dashboard.png)
+
+### Вопросы
+
+**Важен ли порядок выполнения манифестов? Почему?**
+
+Для итогового результата нет: Kubernetes декларативный и сам доводит кластер до описанного состояния. Если Deployment создан раньше ConfigMap и Secret, под висит в `CreateContainerConfigError` (`configmap "postgres-configmap" not found`) и сам запускается, как только они появятся (скрин 03). Service находит поды по селектору в любой момент. Но удобнее порядок ConfigMap/Secret → Service → Deployment, тк так не будет промежуточных ошибок, а Postgres успеет подняться до того как Nextcloud начнет установку.
+
+**Что произойдет, если отскейлить postgres в 0, затем обратно в 1, и зайти на Nextcloud?**
+
+```bash
+kubectl scale deployment postgres --replicas=0
+kubectl scale deployment postgres --replicas=1
+kubectl get pods
+```
+
+![scale 0 → 1](lab3/screenshots/14_scale.png)
+
+Nextcloud перестает открываться: браузер показывает `ERR_CONNECTION_RESET`.
+
+![Nextcloud недоступен](lab3/screenshots/15_browser_error.png)
+
+```bash
+kubectl logs deployment/postgres | grep FATAL
+kubectl exec deploy/postgres -- psql -U postgres -c '\du' -c '\dt'
+```
+
+![лог postgres](lab3/screenshots/16_postgres_log.png)
+
+```bash
+kubectl get pods
+kubectl describe pod -l app=nextcloud | grep Unhealthy
+kubectl describe service/nextcloud | grep Endpoints
+kubectl exec deploy/nextcloud -- curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: 127.0.0.1' http://localhost/status.php
+```
+
+![readiness выводит под из сервиса](lab3/screenshots/17_readiness.png)
+
+Почему так:
+1. У Postgres нет volume, поэтому при `replicas=0` под удаляется вместе с данными, а новый под стартует с пустой БД: в ней только роль `postgres` и нет таблиц (скрин 16).
+2. Nextcloud не перезапускался, и в его конфиге остался пользователь БД `oc_admin`, созданный при установке. В новой БД его нет, подключение не проходит (`password authentication failed for user "oc_admin"`), и Nextcloud отвечает `500`.
+3. Readiness-проба тоже получает `500`. После 3х провалов под становится `0/1` и убирается из сервиса (`Endpoints:` пустой), поэтому браузеру некуда подключиться (скрин 17).
+
+Вернуть Nextcloud можно командой `kubectl rollout restart deployment nextcloud`: он установится заново, но прежние данные потеряны. Чтобы данные не пропадали, Postgres нужен PersistentVolumeClaim.
