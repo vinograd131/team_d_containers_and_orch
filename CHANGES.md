@@ -19,3 +19,4 @@
 - Для Nextcloud добавлены startup, liveness и readiness пробы
 - Лимит памяти Nextcloud поднят с 256Mi до 512Mi: с 256Mi контейнер получал OOMKilled при первом запуске
 - README: ход работы, скриншоты, ответы на вопросы
+- По замечанию: Nextcloud берёт имя БД, логин и пароль из своих nextcloud-configmap и nextcloud-secret, а не из ConfigMap и Secret Postgres

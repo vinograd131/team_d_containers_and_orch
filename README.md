@@ -284,8 +284,8 @@ lab3/
 ├── pg_secret.yml             # Secret postgres-secret: POSTGRES_USER, POSTGRES_PASSWORD
 ├── pg_service.yml            # Service postgres-service, NodePort на порт 5432
 ├── pg_deployment.yml         # Deployment postgres (postgres:14), env из ConfigMap и Secret
-├── nextcloud_configmap.yml   # ConfigMap nextcloud-configmap: переменные Nextcloud
-├── nextcloud.yml             # Secret nextcloud-secret + Deployment nextcloud с пробами
+├── nextcloud_configmap.yml   # ConfigMap nextcloud-configmap: переменные Nextcloud и имя БД
+├── nextcloud.yml             # Secret nextcloud-secret (пароль админа, логин и пароль к БД) + Deployment nextcloud с пробами
 └── screenshots/
 ```
 
@@ -303,11 +303,19 @@ envFrom:
       name: postgres-secret
 ```
 
-Nextcloud берет те же значения точечно через `secretKeyRef` вместо `configMapKeyRef`.
-
 Secret хранится в base64, а не зашифрованным; пароли в лабе условные.
 
-**2. Переменные Nextcloud перенесены из Deployment в ConfigMap.** `NEXTCLOUD_UPDATE`, `ALLOW_EMPTY_PASSWORD`, `POSTGRES_HOST`, `NEXTCLOUD_TRUSTED_DOMAINS` и `NEXTCLOUD_ADMIN_USER` лежат в `nextcloud_configmap.yml` и подключаются через `envFrom: configMapRef`. В `env` остались только ссылки на ConfigMap и Secret Postgres (`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`) и на пароль админа, чтобы не дублировать значения.
+**2. Переменные Nextcloud перенесены из Deployment в его собственные ConfigMap и Secret.** `NEXTCLOUD_UPDATE`, `ALLOW_EMPTY_PASSWORD`, `POSTGRES_HOST`, `NEXTCLOUD_TRUSTED_DOMAINS`, `NEXTCLOUD_ADMIN_USER` и `POSTGRES_DB` лежат в `nextcloud_configmap.yml`, а `POSTGRES_USER`, `POSTGRES_PASSWORD` и `NEXTCLOUD_ADMIN_PASSWORD` в `nextcloud-secret`. Деплоймент подключает оба объекта целиком, блока `env` в нём нет:
+
+```yaml
+envFrom:
+  - configMapRef:
+      name: nextcloud-configmap
+  - secretRef:
+      name: nextcloud-secret
+```
+
+Nextcloud не читает ConfigMap и Secret Postgres: по микросервисному подходу каждый сервис владеет своей конфигурацией, и её можно менять и разворачивать отдельно от других сервисов. Логин и пароль к БД поэтому записаны в двух секретах, их значения должны совпадать.
 
 **3. Добавлены пробы.**
 
@@ -382,6 +390,14 @@ kubectl describe pod -l app=nextcloud | grep -E 'Liveness|Readiness|Startup|Unhe
 
 ![логи nextcloud](lab3/screenshots/07_nextcloud_logs.png)
 ![пробы](lab3/screenshots/08_probes.png)
+
+Nextcloud получает переменные только из своих ConfigMap и Secret:
+
+```bash
+kubectl describe deployment nextcloud | grep -A3 'Environment Variables from'
+```
+
+![переменные nextcloud](lab3/screenshots/08_nextcloud_env.png)
 
 #### Часть 3. Доступ извне и dashboard
 
