@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: habit-tracker-config
+  labels:
+    app.kubernetes.io/part-of: habit-tracker
+data:
+  POSTGRES_DB: habits
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"

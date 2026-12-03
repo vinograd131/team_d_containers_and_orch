@@ -17,13 +17,19 @@
 │   ├── .env
 │   ├── requirements.txt
 │   └── .dockerignore
-└── lab3/                  # ЛР 3. Kubernetes
-    ├── pg_configmap.yml
-    ├── pg_secret.yml
-    ├── pg_service.yml
-    ├── pg_deployment.yml
-    ├── nextcloud_configmap.yml
-    ├── nextcloud.yml
+├── lab3/                  # ЛР 3. Kubernetes
+│   ├── pg_configmap.yml
+│   ├── pg_secret.yml
+│   ├── pg_service.yml
+│   ├── pg_deployment.yml
+│   ├── nextcloud_configmap.yml
+│   ├── nextcloud.yml
+│   └── screenshots/
+└── lab4/                  # ЛР 4. Habit Tracker в Kubernetes
+    ├── config.yml
+    ├── postgres.yml
+    ├── habit-tracker.yml
+    ├── README.md
     └── screenshots/
 ```
 
@@ -460,3 +466,9 @@ kubectl exec deploy/nextcloud -- curl -s -o /dev/null -w '%{http_code}\n' -H 'Ho
 3. Readiness-проба тоже получает `500`. После 3х провалов под становится `0/1` и убирается из сервиса (`Endpoints:` пустой), поэтому браузеру некуда подключиться (скрин 17).
 
 Вернуть Nextcloud можно командой `kubectl rollout restart deployment nextcloud`: он установится заново, но прежние данные потеряны. Чтобы данные не пропадали, Postgres нужен PersistentVolumeClaim.
+
+## ЛР 4. Habit Tracker в Kubernetes
+
+В Minikube развернули Habit Tracker из ЛР 2 и PostgreSQL. Перед запуском API контейнер `init-db` создаёт таблицу привычек. Проверили API через Swagger и убедились, что привычка и отметка сохранились после пересоздания пода PostgreSQL.
+
+[Отчёт ЛР 4 с командами запуска, проверками и скриншотами](lab4/README.md)
