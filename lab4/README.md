@@ -5,13 +5,16 @@
 В Minikube развернули Habit Tracker и PostgreSQL. Использовали готовый код,
 Dockerfile и скрипт создания таблицы из ЛР 2.
 
-- `config.yml` содержит ConfigMap с именем базы, адресом и портом.
+- `config.yml` содержит два ConfigMap. `postgres-config` задаёт имя базы, а
+  `habit-tracker-config` задаёт имя базы, адрес и порт для API и `init-db`.
 - `postgres.yml` описывает Deployment PostgreSQL, внутренний Service `postgres`
   и постоянный том `postgres-data`.
 - `habit-tracker.yml` описывает Deployment API, его Service и `initContainer`
   `init-db`. Этот контейнер создаёт таблицу `habits` до запуска API.
 
-PostgreSQL и Habit Tracker получают логин и пароль из Secret.
+PostgreSQL получает логин и пароль из `postgres-secret`. API и `init-db`
+используют `habit-tracker-secret`. В обоих Secret указаны учётные данные
+одной учебной базы. У PostgreSQL и API свои Service: `postgres` и `habit-tracker`.
 Проба PostgreSQL проверяет, принимает ли база подключения. Пробы API
 проверяют, отвечает ли `/health`. Работу API с базой проверили через Swagger.
 Дополнительные метки `app.kubernetes.io/part-of` и
@@ -35,15 +38,20 @@ minikube image ls | grep 'habit-tracker:lab4'
 
 ## 2. Развёртывание
 
-Для нового развёртывания создали отдельный namespace и Secret со случайным
-паролем. Затем применили манифесты и проверили ресурсы.
+Для нового развёртывания создай namespace и два Secret с одинаковыми
+учётными данными. Пароль генерируется один раз. Затем примени манифесты
+и проверь ресурсы.
 
 ```bash
 kubectl --context minikube create namespace lab4
 
-kubectl --context minikube -n lab4 create secret generic habit-tracker-secret \
-  --from-literal=POSTGRES_USER=habits_user \
-  --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+lab4_db_password="$(openssl rand -hex 16)"
+for secret_name in postgres-secret habit-tracker-secret; do
+  kubectl --context minikube -n lab4 create secret generic "$secret_name" \
+    --from-literal=POSTGRES_USER=habits_user \
+    --from-literal=POSTGRES_PASSWORD="$lab4_db_password"
+done
+unset lab4_db_password
 
 kubectl --context minikube -n lab4 apply \
   -f lab4/config.yml -f lab4/postgres.yml -f lab4/habit-tracker.yml
@@ -97,3 +105,23 @@ curl -fsS http://localhost:8000/habits
 Данные сохранились на постоянном томе.
 
 ![Привычка сохранилась после перезапуска PostgreSQL](screenshots/06-postgres-persistence.png)
+
+## 6. Проверка после разделения настроек
+
+При обновлении существующего развёртывания создали `postgres-secret` с
+действующими учётными данными из `habit-tracker-secret`. Затем применили
+обновлённые манифесты и проверили готовность PostgreSQL и ответ API.
+
+```bash
+kubectl --context minikube -n lab4 apply -f lab4/config.yml -f lab4/postgres.yml
+kubectl --context minikube -n lab4 rollout status deployment/postgres --timeout=120s
+curl -fsS http://localhost:8000/habits
+```
+
+Для запроса к API использовали `port-forward` из раздела 4. PostgreSQL успешно
+обновился, а API вернул привычку «Пить воду» с прежними ID и датой отметки.
+
+Проверили, что для PostgreSQL и Habit Tracker созданы отдельные ConfigMap,
+Secret и Service.
+
+![Отдельные ConfigMap, Secret и Service для PostgreSQL и Habit Tracker](screenshots/07-separated-config.png)

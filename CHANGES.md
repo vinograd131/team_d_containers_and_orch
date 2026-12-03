@@ -24,6 +24,6 @@
 ## ЛР 4. Habit Tracker в Kubernetes
 - Habit Tracker и PostgreSQL развёрнуты в namespace `lab4` в Minikube. Для приложения и `initContainer` используется образ `habit-tracker:lab4`, собранный из `lab2/Dockerfile`.
 - Добавлены два Deployment и два внутренних Service. `initContainer` запускает скрипт из ЛР 2 и создаёт таблицу `habits` перед запуском API.
-- Настройки подключения берутся из ConfigMap и Secret. Добавлены метки компонентов, liveness и readiness пробы API и readiness проба PostgreSQL.
+- У PostgreSQL и Habit Tracker отдельные ConfigMap, Secret и Service. Добавлены метки компонентов, liveness и readiness пробы API и readiness проба PostgreSQL.
 - PostgreSQL использует постоянный том `postgres-data`. Через Swagger проверили создание привычки и отметки, после пересоздания пода базы подтвердили сохранность данных.
 - В [lab4/README.md](lab4/README.md) описаны сборка, развёртывание и проверки со скриншотами.

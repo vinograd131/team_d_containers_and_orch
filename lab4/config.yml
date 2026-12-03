@@ -1,9 +1,20 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  name: postgres-config
+  labels:
+    app.kubernetes.io/part-of: habit-tracker
+    app.kubernetes.io/component: database
+data:
+  POSTGRES_DB: habits
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
   name: habit-tracker-config
   labels:
     app.kubernetes.io/part-of: habit-tracker
+    app.kubernetes.io/component: api
 data:
   POSTGRES_DB: habits
   POSTGRES_HOST: postgres

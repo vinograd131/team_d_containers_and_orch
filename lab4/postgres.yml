@@ -42,11 +42,11 @@ spec:
             - name: POSTGRES_DB
               valueFrom:
                 configMapKeyRef:
-                  name: habit-tracker-config
+                  name: postgres-config
                   key: POSTGRES_DB
           envFrom:
             - secretRef:
-                name: habit-tracker-secret
+                name: postgres-secret
           readinessProbe:
             exec:
               command:
